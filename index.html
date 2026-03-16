@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>直覺版音樂方塊</title>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            background-color: #1a1a1a;
+            color: white;
+            font-family: "Microsoft JhengHei", sans-serif;
+        }
+
+        .controls {
+            margin-bottom: 60px;
+        }
+
+        button {
+            padding: 12px 30px;
+            font-size: 18px;
+            font-weight: bold;
+            cursor: pointer;
+            background-color: #3498db;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.3);
+            transition: background-color 0.2s;
+        }
+
+        button:hover {
+            background-color: #2980b9;
+        }
+
+        #box {
+            width: 80px;
+            height: 80px;
+            background-color: #2ecc71;
+            border-radius: 15px;
+            /* 改善動畫流暢度，讓跳動更有彈性 */
+            transition: transform 0.08s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        #warning {
+            color: #e74c3c;
+            margin-top: 20px;
+            font-size: 14px;
+            display: none;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="controls">
+        <audio id="myAudio" src="music.mp3" crossorigin="anonymous"></audio>
+        <button id="playBtn">▶ 播放音樂</button>
+        <p id="warning">⚠️ 如果音樂有播但方塊沒動，是因為瀏覽器安全機制封鎖了本地端分析，請改用 Firefox 開啟或使用 Live Server。</p>
+    </div>
+
+    <div id="box"></div>
+
+    <script>
+        const playBtn = document.getElementById('playBtn');
+        const box = document.getElementById('box');
+        const audio = document.getElementById('myAudio');
+        const warning = document.getElementById('warning');
+
+        let audioContext;
+        let analyser;
+        let source;
+        let isPlaying = false;
+
+        playBtn.addEventListener('click', function() {
+            // 第一次點擊時初始化 AudioContext
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+                analyser = audioContext.createAnalyser();
+                analyser.fftSize = 256;
+
+                source = audioContext.createMediaElementSource(audio);
+                source.connect(analyser);
+                analyser.connect(audioContext.destination);
+            }
+
+            if (isPlaying) {
+                audio.pause();
+                playBtn.textContent = '▶ 繼續播放';
+            } else {
+                if (audioContext.state === 'suspended') {
+                    audioContext.resume();
+                }
+                audio.play();
+                playBtn.textContent = '⏸ 暫停音樂';
+                updateBoxSize();
+            }
+            isPlaying = !isPlaying;
+        });
+
+        audio.addEventListener('ended', function() {
+            isPlaying = false;
+            playBtn.textContent = '▶ 播放音樂';
+            box.style.transform = `scale(1)`;
+        });
+
+        function updateBoxSize() {
+            if (!isPlaying) return;
+
+            requestAnimationFrame(updateBoxSize);
+
+            const bufferLength = analyser.frequencyBinCount;
+            const dataArray = new Uint8Array(bufferLength);
+            
+            analyser.getByteFrequencyData(dataArray);
+
+            // 強化演算法：針對低音/重低音(陣列前段)做加權，讓方塊跳動更明顯
+            let sum = 0;
+            // 只取前 30 個頻率數據 (通常是低音和人聲區段)，反應會更強烈
+            const sampleSize = 30; 
+            for (let i = 0; i < sampleSize; i++) {
+                sum += dataArray[i];
+            }
+            const averageVolume = sum / sampleSize;
+
+            // 偵測是否被瀏覽器封鎖 (有播放聲音但數據全為0)
+            if (averageVolume === 0 && audio.currentTime > 0.5) {
+                warning.style.display = "block";
+            }
+
+            // 大幅調降除數，讓方塊變大得更明顯 (原本是50，現在改為15)
+            // 當 averageVolume 較高時，scale 可以輕易達到 2~3 倍大
+            const scale = 1 + (averageVolume / 15);
+
+            box.style.transform = `scale(${scale})`;
+        }
+    </script>
+</body>
+</html>
